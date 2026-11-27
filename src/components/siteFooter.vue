@@ -41,7 +41,7 @@
     </div>
 
     <div class="cl-wrap footer-bottom">
-      <p>© 2026 闲猫二手 集美大小诚毅学院 · 仅限在校学生使用</p>
+      <p>© 2026 闲猫二手 集美大学诚毅学院 · 仅限在校学生使用</p>
       <div class="bottom-right">
         <span>简体中文</span>
       </div>

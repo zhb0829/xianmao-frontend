@@ -85,7 +85,7 @@
                 {{ pendingRemove === w.id ? '确认删除？' : '删除' }}
               </button>
               <button v-else class="btn-ghost" @click="contact(w)">
-                <span class="ico" v-html="ICON.chat"></span>联系 TA
+                <span class="ico" v-html="ICON.chat"></span>{{ isDmItem(w) ? '发私信' : '拿联系方式' }}
               </button>
             </footer>
           </article>
@@ -236,6 +236,69 @@
         </form>
       </div>
     </Teleport>
+
+    <!-- 联系 TA（演示版：不接后端，只演示两种联系路径） -->
+    <Teleport to="body">
+      <div
+        v-if="contactOpen && contactTarget"
+        class="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="want-contact-title"
+      >
+        <div class="dialog-mask" @click="closeContact"></div>
+
+        <div class="dialog-card contact-card">
+          <header class="dialog-head">
+            <div>
+              <h2 id="want-contact-title">联系 {{ contactTarget.author.name }}</h2>
+              <p class="contact-title">{{ contactTarget.title }}</p>
+            </div>
+            <button type="button" class="icon-btn" aria-label="关闭" @click="closeContact">
+              <span class="ico" v-html="ICON.close"></span>
+            </button>
+          </header>
+
+          <div class="dialog-body">
+            <div class="contact-meta">
+              <span>预算 ¥{{ contactTarget.budget }}</span>
+              <span>{{ contactTarget.place }}</span>
+              <span>{{ contactTarget.author.credit }}</span>
+            </div>
+
+            <template v-if="!isDm">
+              <p class="label">TA 留下的联系方式</p>
+              <div class="contact-line">
+                <code>{{ contactTarget.contact }}</code>
+                <button type="button" class="btn-ghost" @click="copyContact">复制</button>
+              </div>
+              <p class="contact-tip">演示提示：复制后可直接走微信 / QQ / 手机号约见面。</p>
+            </template>
+
+            <template v-else>
+              <p class="label">站内私信</p>
+              <textarea
+                v-model="dmText"
+                ref="dmField"
+                class="input textarea"
+                rows="3"
+                maxlength="100"
+                placeholder="打个招呼：说清楚要什么、什么时候方便、当面交易地点"
+              ></textarea>
+              <p class="contact-tip">演示提示：这条私信只在本页模拟，不会真的发送。</p>
+            </template>
+          </div>
+
+          <footer class="dialog-foot">
+            <button type="button" class="btn-ghost" @click="closeContact">关闭</button>
+            <button v-if="!isDm" type="button" class="btn-primary" @click="copyContact">
+              复制联系方式
+            </button>
+            <button v-else type="button" class="btn-primary" @click="sendDm">发送私信</button>
+          </footer>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -278,6 +341,10 @@ export default {
       composerOpen: false,
       submitting: false,
       pendingRemove: '',
+      contactOpen: false,
+      contactTarget: null,
+      dmText: '',
+      onKeydown: null,
       myName: '',
       form: { title: '', category: '', budget: '', desc: '', place: '', contact: '' },
       errors: { title: '', category: '', budget: '', desc: '', place: '' },
@@ -293,14 +360,24 @@ export default {
       if (this.sort === 'budget') return [...list].sort((a, b) => (b.budget || 0) - (a.budget || 0))
       return list
     },
+    // 对方留了真实联系方式，还是只肯站内私信
+    isDm() {
+      const c = this.contactTarget && this.contactTarget.contact
+      return !c || c === '私信'
+    },
   },
   mounted() {
     this.readRoute()
     this.loadList()
     this.loadMyName()
+    this.onKeydown = e => {
+      if (e.key === 'Escape' && this.contactOpen) this.closeContact()
+    }
+    window.addEventListener('keydown', this.onKeydown)
   },
   beforeUnmount() {
     if (this.removeTimer) clearTimeout(this.removeTimer)
+    if (this.onKeydown) window.removeEventListener('keydown', this.onKeydown)
     document.body.style.overflow = ''
   },
   methods: {
@@ -451,21 +528,65 @@ export default {
       this.$emit('showmsg', { info: '已删除该条求购', colorType: 1 })
     },
 
-    // ---------- 联系 ----------
+    // ---------- 联系（演示：打开联系卡片，分「有联系方式」和「站内私信」两条路径） ----------
+    isDmItem(item) {
+      return !item.contact || item.contact === '私信'
+    },
     contact(item) {
-      const text = item.contact && item.contact !== '私信' ? item.contact : '私信'
+      this.contactTarget = item
+      this.dmText = ''
+      this.contactOpen = true
+      document.body.style.overflow = 'hidden'
+      this.$nextTick(() => {
+        if (this.isDm && this.$refs.dmField) this.$refs.dmField.focus()
+      })
+    },
+    closeContact() {
+      this.contactOpen = false
+      this.contactTarget = null
+      this.dmText = ''
+      document.body.style.overflow = ''
+    },
+    // 剪贴板：优先 Clipboard API，失败（http 局域网 / 权限受限）回落到 execCommand
+    copyText(text) {
+      const legacy = () =>
+        new Promise((resolve, reject) => {
+          try {
+            const ta = document.createElement('textarea')
+            ta.value = text
+            ta.setAttribute('readonly', '')
+            ta.style.position = 'fixed'
+            ta.style.top = '-1000px'
+            document.body.appendChild(ta)
+            ta.select()
+            const ok = document.execCommand && document.execCommand('copy')
+            document.body.removeChild(ta)
+            ok ? resolve() : reject(new Error('copy-failed'))
+          } catch (err) {
+            reject(err)
+          }
+        })
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).catch(legacy)
+      }
+      return legacy()
+    },
+    copyContact() {
+      const text = (this.contactTarget && this.contactTarget.contact) || ''
+      if (!text || text === '私信') return
       const done = () => this.$emit('showmsg', { info: `联系方式已复制：${text}`, colorType: 1 })
-      if (text === '私信') {
-        this.$emit('showmsg', { info: 'TA 选择站内联系，可在「校园圈」发帖互相找到', colorType: 1 })
+      const fail = () => this.$emit('showmsg', { info: `请手动复制：${text}`, colorType: 2 })
+      this.copyText(text).then(done).catch(fail)
+    },
+    sendDm() {
+      const text = this.dmText.trim()
+      if (!text) {
+        this.$emit('showmsg', { info: '先写一句想说的话再发送', colorType: 2 })
         return
       }
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done).catch(() => {
-          this.$emit('showmsg', { info: `联系方式：${text}`, colorType: 1 })
-        })
-      } else {
-        this.$emit('showmsg', { info: `联系方式：${text}`, colorType: 1 })
-      }
+      const name = (this.contactTarget && this.contactTarget.author.name) || 'TA'
+      this.$emit('showmsg', { info: `私信已发送给 ${name}（演示）`, colorType: 1 })
+      this.closeContact()
     },
   },
 }
@@ -1062,6 +1183,65 @@ export default {
   height: 40px;
   padding: 0 20px;
   font-size: 13px;
+}
+
+/* ---------- 联系弹窗（演示） ---------- */
+.contact-card {
+  width: min(460px, 100%);
+}
+
+.contact-title {
+  max-width: 330px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contact-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.contact-meta span {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--cl-brand-mist);
+  color: var(--cl-brand-strong);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.contact-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--cl-line);
+  border-radius: 10px;
+  background: var(--cl-surface);
+}
+
+.contact-line code {
+  flex: 1;
+  min-width: 0;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--cl-ink);
+  overflow-wrap: anywhere;
+}
+
+.contact-line .btn-ghost {
+  flex-shrink: 0;
+}
+
+.contact-tip {
+  margin: 8px 0 12px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--cl-muted);
 }
 
 /* ---------- 响应式 ---------- */

@@ -144,9 +144,29 @@
               <span class="gd-label">买家</span>
               <span class="gd-value">{{ customer.name }}</span>
             </div>
-            <div class="gd-form-row">
-              <span class="gd-label">收货地址</span>
-              <span class="gd-value">{{ addressText }}</span>
+            <div class="gd-form-row gd-address-row">
+              <label class="gd-label" for="gd-order-address">收货地址</label>
+              <div class="gd-address-editor">
+                <select
+                  v-if="savedAddresses.length"
+                  id="gd-order-address"
+                  v-model="selectedAddress"
+                  class="gd-address-select"
+                >
+                  <option value="">选择已登记地址或填写新地址</option>
+                  <option v-for="address in savedAddresses" :key="address" :value="address">{{ address }}</option>
+                </select>
+                <input
+                  v-if="!savedAddresses.length || !selectedAddress"
+                  v-model.trim="customAddress"
+                  class="gd-address-input"
+                  type="text"
+                  maxlength="120"
+                  placeholder="请输入收货地址"
+                  aria-label="填写新的收货地址"
+                />
+                <p v-if="addressError" class="gd-address-error" role="alert">{{ addressError }}</p>
+              </div>
             </div>
             <div class="gd-form-row">
               <span class="gd-label">成交方式</span>
@@ -201,8 +221,10 @@ export default {
       pageIndex: 1,
       bigImgIndex: 0,
       circulate: '',
-      currentAddress: 0,
-      openAdMenu: 0,
+      savedAddresses: [],
+      selectedAddress: '',
+      customAddress: '',
+      addressError: '',
       goodsData: {
         description: '这是一段有关商品的描述文字',
         id: this.gData.id,
@@ -223,8 +245,7 @@ export default {
         address: '示例地址',
       },
       customer: {
-        name: '这里是买家名字',
-        address: ['收货地址1', '收货地址2', '收货地址3'],
+        name: '',
       },
       purchaseInfo: {
         purchaseId: 88887776,
@@ -241,11 +262,6 @@ export default {
     };
   },
   computed: {
-    addressText() {
-      const a = this.customer.address;
-      if (Array.isArray(a)) return a[this.currentAddress] || a[0] || '未设置';
-      return a || '未设置';
-    },
     // 留言需要登录：登录态来自 Pinia
     canComment() {
       return useUserStore().isLogged;
@@ -285,48 +301,65 @@ export default {
     changeImgByIndex(ind) {
       this.bigImgIndex = ind;
     },
-    buy() {
-      if (this.pageIndex < 3) {
-        if (this.pageIndex == 1) {
+    async buy() {
+      if (this.pageIndex === 1) {
+        this.purchaseMsg = '处理中…';
+        try {
+          const res = await this.$http({
+            method: 'post',
+            url: 'shop/generateOrder',
+            params: { commodityId: this.goodsData.id },
+          });
+          const data = res.data || {};
+          this.seller.name = data.sellerName || this.seller.name;
+          this.customer.name = data.userName || '';
+          this.orderid = data.id;
+          this.savedAddresses = [...new Set([...(data.addresses || []), data.address].filter(Boolean))];
+          this.selectedAddress = '';
+          this.customAddress = '';
+          this.addressError = '';
           this.purchaseMsg = '确定';
-          this.$http({ method: 'post', url: 'shop/generateOrder', params: { commodityId: this.goodsData.id } })
-            .then(res => {
-              this.seller.name = res.data.sellerName;
-              this.customer.address = res.data.address;
-              this.customer.name = res.data.userName;
-              this.orderid = res.data.id;
-            })
-            .catch(() => {
-              this.$emit('showmsg', { info: '下单失败', colorType: 3 });
-            });
-        } else if (this.pageIndex == 2) {
-          this.purchaseMsg = '确定';
-          this.$http({ method: 'get', url: 'shop/payment', params: { orderId: this.orderid } })
-            .then(res => {
-              this.seller.communication = res.data;
-              this.purchaseInfo.purchaseId = this.orderid;
-            })
-            .catch(() => {
-              this.$emit('showmsg', { info: '支付失败', colorType: 3 });
-            });
+          this.pageIndex = 2;
+        } catch {
+          this.purchaseMsg = '购买';
+          this.$emit('showmsg', { info: '下单失败', colorType: 3 });
         }
-        this.pageIndex += 1;
-      } else {
-        this.close();
+        return;
       }
+
+      if (this.pageIndex === 2) {
+        const address = (this.selectedAddress || this.customAddress).trim();
+        if (!address) {
+          this.addressError = '请选择或填写收货地址';
+          return;
+        }
+
+        this.addressError = '';
+        this.purchaseMsg = '处理中…';
+        try {
+          const res = await this.$http({
+            method: 'get',
+            url: 'shop/payment',
+            params: { orderId: this.orderid, address },
+          });
+          this.seller.communication = res.data;
+          this.purchaseInfo.purchaseId = this.orderid;
+          this.purchaseMsg = '确定';
+          this.pageIndex = 3;
+        } catch {
+          this.purchaseMsg = '确定';
+          this.$emit('showmsg', { info: '支付失败', colorType: 3 });
+        }
+        return;
+      }
+
+      this.close();
     },
     previousPage() {
       if (this.pageIndex >= 2) {
-        if (this.pageIndex == 2) this.purchaseMsg = '购买';
+        if (this.pageIndex === 2) this.purchaseMsg = '购买';
         this.pageIndex -= 1;
       }
-    },
-    openAd() {
-      this.openAdMenu = !this.openAdMenu;
-    },
-    selectAd(ind) {
-      this.currentAddress = ind;
-      this.openAd();
     },
     getCurrentTime() {
       const now = new Date();
@@ -827,6 +860,40 @@ export default {
   flex: 1;
   color: var(--cl-ink);
   line-height: 1.6;
+}
+
+.gd-address-row {
+  align-items: flex-start;
+}
+
+.gd-address-editor {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.gd-address-select,
+.gd-address-input {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--cl-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--cl-ink);
+  font: inherit;
+}
+
+.gd-address-select:focus,
+.gd-address-input:focus {
+  outline: 2px solid rgba(0, 166, 126, 0.22);
+  border-color: var(--cl-brand);
+}
+
+.gd-address-error {
+  color: #b42318;
+  font-size: 12px;
 }
 
 .gd-actions {

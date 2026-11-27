@@ -39,11 +39,11 @@
           <div class="sorts">
             <button class="sortbtn" :class="{ on: priceFlag >= 0 }" @click="fliter('价格', 4)">
               价格
-              <span class="arrow" :class="{ asc: priceFlag > 0, desc: priceFlag === 0 }">↕</span>
+              <span class="arrow" :class="{ asc: priceFlag === 1, desc: priceFlag === 0 }">{{ priceFlag === -1 ? '↕' : priceFlag === 1 ? '↑' : '↓' }}</span>
             </button>
             <button class="sortbtn" :class="{ on: timeFlag >= 0 }" @click="fliter('时间', 5)">
               时间
-              <span class="arrow" :class="{ asc: timeFlag > 0, desc: timeFlag === 0 }">↕</span>
+              <span class="arrow" :class="{ asc: timeFlag === 1, desc: timeFlag === 0 }">{{ timeFlag === -1 ? '↕' : timeFlag === 1 ? '↑' : '↓' }}</span>
             </button>
           </div>
         </div>
@@ -247,14 +247,16 @@ export default {
         this.$emit('showmsg', { info: '收藏失败', colorType: 3 })
       }
     },
-    // index 4/5 分别代表价格、时间排序
+    // index 4/5 分别代表价格、时间排序；循环为升序、降序、未排序
     fliter(item, index) {
       if (index === 4) {
-        this.priceFlag = this.priceFlag + 1
+        this.priceFlag = this.priceFlag === -1 ? 1 : this.priceFlag === 1 ? 0 : -1
+        this.timeFlag = -1
         this.pageSetting.cNum = 1
         this.search()
       } else if (index === 5) {
-        this.timeFlag = this.timeFlag + 1
+        this.timeFlag = this.timeFlag === -1 ? 1 : this.timeFlag === 1 ? 0 : -1
+        this.priceFlag = -1
         this.pageSetting.cNum = 1
         this.search()
       } else {
@@ -560,10 +562,6 @@ export default {
 .arrow.asc,
 .arrow.desc {
   opacity: 1;
-}
-
-.arrow.asc {
-  transform: rotate(180deg);
 }
 
 /* ---------- 商品网格 ---------- */

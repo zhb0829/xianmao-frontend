@@ -46,6 +46,7 @@
         </form>
 
         <p class="sign-up-invitation">Don't have an account? <button type="button" :disabled="busy" @click="changeMode('register')">Sign up</button></p>
+        <p class="demo-hint">演示账号 demo / 123456（既是买家也是卖家）· 管理员 admin / 123456</p>
       </template>
 
       <template v-else>
@@ -293,6 +294,7 @@ async function registerAccount() {
 .sign-up-invitation { display: flex; align-items: center; justify-content: center; gap: calc(16 * var(--unit)); margin: calc(42 * var(--unit)) 0 0; color: var(--muted); font-size: calc(25 * var(--unit)); line-height: 1.25; white-space: nowrap; }
 .sign-up-invitation button { min-height: 44px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--ink); font-weight: 500; cursor: pointer; }
 .sign-up-invitation button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 4px; }
+.demo-hint { margin: calc(18 * var(--unit)) 0 0; color: var(--muted); font-size: calc(21 * var(--unit)); line-height: 1.45; text-align: center; }
 .glass-login button:focus-visible { outline: 3px solid #648376; outline-offset: 4px; }
 .glass-login button:disabled { opacity: 0.55; cursor: wait; }
 .input-shell.invalid { border-color: #b3443d; }

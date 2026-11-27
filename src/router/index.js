@@ -10,13 +10,9 @@ const router = createRouter({
     history: routerHistory,
     routes: [
         {
-            // 站点入口：项目欢迎页（点击「进入详情」进入网站首页 /welcome）
+            // 站点入口：直接进入首页（原「闲猫二手交易平台」封面页已下线）
             path:'/',
-            component: () => import('../pages/intro.vue'),
-            meta:{
-                need_login: false,
-                index: 1
-            }
+            redirect:'/welcome'
         },
         {
             path:'/welcome',
@@ -127,6 +123,28 @@ const router = createRouter({
             redirect:'/welcome'
         }
     ]
+})
+
+// 页面标题：路由切换后同步更新 document.title，便于多标签区分（演示时用户端 / 管理端常同时打开）
+const PAGE_TITLES = [
+    [/^\/$/, '闲猫二手 · 校园二手物品交易平台'],
+    [/^\/welcome$/, '首页 · 闲猫二手'],
+    [/^\/shop$/, '全部商品 · 闲猫二手'],
+    [/^\/search$/, '搜索 · 闲猫二手'],
+    [/^\/goods\//, '商品详情 · 闲猫二手'],
+    [/^\/seller\//, '卖家主页 · 闲猫二手'],
+    [/^\/login$/, '登录 / 注册 · 闲猫二手'],
+    [/^\/publish$/, '发布闲置 · 闲猫二手'],
+    [/^\/order\//, '订单详情 · 闲猫二手'],
+    [/^\/customer$/, '个人中心 · 闲猫二手'],
+    [/^\/want$/, '求购专区 · 闲猫二手'],
+    [/^\/circle$/, '校园圈 · 闲猫二手'],
+    [/^\/admin\/category$/, '分类管理 · 闲猫二手'],
+]
+
+router.afterEach(to => {
+    const hit = PAGE_TITLES.find(([pattern]) => pattern.test(to.path))
+    document.title = hit ? hit[1] : '闲猫二手 · 校园二手物品交易平台'
 })
 
 // 全局前置守卫：需要登录的页面直接跳登录页，并带上回跳地址

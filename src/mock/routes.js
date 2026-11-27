@@ -484,7 +484,11 @@ export function createRoutes() {
     const telephone = val(ctx, 'telephone')
     const avatar = stripDataUri(val(ctx, 'avatar'))
     if (nickname) p.nickname = nickname
-    if (address !== undefined) p.address = address
+    if (address !== undefined) {
+      p.address = address
+      const addresses = Array.isArray(p.addresses) ? p.addresses : []
+      if (address && !addresses.includes(address)) p.addresses = [address, ...addresses]
+    }
     if (telephone !== undefined) p.telephone = telephone
     if (avatar) p.avatar = avatar
     // 昵称同步到账号，登录后欢迎语与卖家名保持一致
@@ -530,11 +534,8 @@ export function createRoutes() {
   // 确认收货
   add('GET', '/person/receive', ctx => {
     const orderId = Number(val(ctx, 'orderId', 'id'))
-    const order = state.orders.find(o => o.id === orderId)
-    if (order) {
-      order.logisticsStatus = '已签收'
-      order.orderStatus = '已完成'
-    }
+    if (!findOrder(orderId)) fail('订单不存在', 404)
+    syncOrder(orderId, { logisticsStatus: '已签收', orderStatus: '已完成' })
     return true
   })
 
@@ -575,12 +576,18 @@ export function createRoutes() {
       logisticsStatus: '未发货',
       submitTime: nowStr(),
       buyerId: user.id,
+      sellerId: good.sellerId,
+      address: '',
     }
     state.orders.push(order)
+    // 同一笔交易在卖家侧也留一份（id 相同），"卖出的订单"才能看到这笔；
+    // 两边状态统一由 syncOrder 改动，避免买 / 卖列表各说各话。
+    state.sells.push({ ...order })
+    const addresses = [...new Set([...(Array.isArray(profile.addresses) ? profile.addresses : []), profile.address].filter(Boolean))]
     return {
       id: order.id,
       sellerName: good.sellerName,
-      address: profile.address || '集美大学诚毅学院东校园 7 栋',
+      addresses,
       userName: profile.nickname || user.nickname,
       price: good.price,
     }
@@ -589,18 +596,32 @@ export function createRoutes() {
   add('GET', '/shop/payment', ctx => {
     const orderId = Number(val(ctx, 'orderId', 'id'))
     const order = state.orders.find(o => o.id === orderId)
-    if (order) order.orderStatus = '已支付'
+    if (order) {
+      const user = userOf(ctx)
+      if (order.buyerId !== user.id) fail('无权操作此订单', 403)
+      if (ctx.query.address !== undefined) {
+        const address = String(val(ctx, 'address') || '').trim()
+        if (!address) fail('请选择或填写收货地址', 400)
+        order.address = address
+        const profile = profileOf(user)
+        const addresses = Array.isArray(profile.addresses) ? profile.addresses : []
+        if (!addresses.includes(address)) profile.addresses = [address, ...addresses]
+        profile.address = address
+      }
+      // 演示口径：校内当面交易，没有快递环节，支付成功即视为卖家已备好商品
+      syncOrder(orderId, { orderStatus: '已支付', logisticsStatus: '已发货' })
+    }
     return '微信：138****8888（演示）'
   })
 
-  // 卖家发货
+  // 卖家手动标记交接：只用于"已支付但未发货"的历史订单（新订单支付后自动发货）
   add('GET', '/shop/confirmDeliverGood', ctx => {
     const orderId = Number(val(ctx, 'orderId', 'id'))
-    const order = state.sells.find(o => o.id === orderId)
-    if (order) {
-      order.logisticsStatus = '已发货'
-      if (order.orderStatus === '未支付') order.orderStatus = '已支付'
-    }
+    const order = findOrder(orderId)
+    if (!order) fail('订单不存在', 404)
+    if (order.orderStatus === '未支付') fail('订单尚未支付，不能标记交接', 400)
+    if (order.logisticsStatus !== '未发货') fail('该订单已经标记过交接', 400)
+    syncOrder(orderId, { logisticsStatus: '已发货' })
     return true
   })
 
@@ -632,6 +653,16 @@ export function createRoutes() {
     return state.sells.find(o => o.id === id) || null
   }
 
+  // 一笔订单在买家表、卖家表各有一份，改状态时两边一起改，
+  // 否则"我买到的"和"卖出的订单"会显示不同的进度
+  function syncOrder(orderId, patch) {
+    const id = Number(orderId)
+    for (const list of [state.orders, state.sells]) {
+      const item = list.find(o => o.id === id)
+      if (item) Object.assign(item, patch)
+    }
+  }
+
   add('GET', '/order/detail', ctx => {
     const orderId = Number(val(ctx, 'orderId', 'id'))
     const user = userOf(ctx)
@@ -651,6 +682,7 @@ export function createRoutes() {
       orderStatus: order.orderStatus,
       logisticsStatus: order.logisticsStatus,
       submitTime: order.submitTime,
+      address: order.address || '',
       buyerId: order.buyerId || 0,
       sellerId: order.sellerId || (good ? good.sellerId : 0),
       role: isBuyer ? 'buyer' : isSeller ? 'seller' : 'viewer',

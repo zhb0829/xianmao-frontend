@@ -76,7 +76,7 @@
 
         <div class="order-state">
           <span class="state-pill" :class="stateTone(item.orderStatus)">{{ item.orderStatus }}</span>
-          <span class="state-sub">{{ item.logisticsStatus }}</span>
+          <span class="state-sub">{{ logisticsText(item.logisticsStatus) }}</span>
         </div>
 
         <div class="order-ops">
@@ -93,7 +93,7 @@
             class="op-btn"
             @click="prsc(item.oid, index)"
           >
-            去发货
+            标记已交接
           </button>
           <button
             v-if="item.logisticsStatus === '已发货' && item.orderStatus === '已支付' && indx === 2"
@@ -380,12 +380,16 @@ export default {
         .then(() => {
           const row = this.cList.find(v => v.oid === oid);
           if (row) row.logisticsStatus = '已发货';
-          this.$emit('showmsg', { info: '已发货', colorType: 1 });
+          this.$emit('showmsg', { info: '已标记交接', colorType: 1 });
           this.$emit('refresh');
         })
         .catch(() => {
-          this.$emit('showmsg', { info: '发货失败', colorType: 3 });
+          this.$emit('showmsg', { info: '交接标记失败', colorType: 3 });
         });
+    },
+    // 校内当面交易不涉及快递，状态值仍是"未发货 / 已发货 / 已签收"，只换展示说法
+    logisticsText(status) {
+      return { 未发货: '待交接', 已发货: '已交接', 已签收: '已签收' }[status] || status || '';
     },
     stateTone(status) {
       const s = String(status || '');

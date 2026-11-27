@@ -19,7 +19,7 @@
           </div>
           <div class="pills">
             <span class="pill" :class="orderTone">{{ order.orderStatus }}</span>
-            <span class="pill ghost">{{ order.logisticsStatus }}</span>
+            <span class="pill ghost">{{ logisticsText }}</span>
           </div>
         </header>
 
@@ -31,6 +31,7 @@
           <div class="main">
             <h2>{{ order.name }}</h2>
             <p class="meta">卖家 {{ order.seller }} · 买家 {{ order.buyer }}</p>
+            <p v-if="order.address" class="meta">收货地址 {{ order.address }}</p>
             <p class="price">¥{{ order.price }}</p>
           </div>
           <button class="link" @click="$router.push(`/goods/${order.commodityId}`)">查看商品 →</button>
@@ -56,7 +57,7 @@
         <section class="actions">
           <button v-if="canPay" class="btn-primary" @click="pay">去支付</button>
           <button v-if="canReceive" class="btn-primary" @click="receive">确认收货</button>
-          <button v-if="canDeliver" class="btn-primary" @click="deliver">去发货</button>
+          <button v-if="canDeliver" class="btn-primary" @click="deliver">标记已交接</button>
           <button v-if="isBuyer" class="btn-ghost danger" @click="removeOrder">删除订单</button>
           <span v-if="!canPay && !canReceive && !canDeliver && !isBuyer" class="hint">
             当前账号不是该订单的买卖双方，仅可查看
@@ -182,6 +183,14 @@ export default {
       if (s === '未支付') return 'wait'
       return ''
     },
+    // 校内当面交易不涉及快递，状态值仍是"未发货 / 已发货 / 已签收"，只换展示说法
+    logisticsText() {
+      return {
+        未发货: '待交接',
+        已发货: '已交接',
+        已签收: '已签收',
+      }[this.order.logisticsStatus] || this.order.logisticsStatus
+    },
     steps() {
       const paid = ['已支付', '已完成'].includes(this.order.orderStatus)
       const delivered = ['已发货', '已签收'].includes(this.order.logisticsStatus)
@@ -189,7 +198,7 @@ export default {
       return [
         { name: '提交订单', desc: this.order.submitTime || '——', done: true },
         { name: '买家支付', desc: paid ? '已完成支付（演示为模拟支付）' : '等待买家支付', done: paid },
-        { name: '卖家发货', desc: delivered ? '卖家已发货' : '等待卖家发货', done: delivered },
+        { name: '卖家备货', desc: delivered ? '卖家已备好商品，等待当面交接' : '等待卖家备好商品', done: delivered },
         { name: '确认收货', desc: received ? '交易完成，可评价' : '等待买家确认收货', done: received },
       ]
     },
@@ -243,7 +252,7 @@ export default {
     pay() {
       this.$http({ method: 'get', url: '/shop/payment', params: { orderId: this.order.id } })
         .then(() => {
-          this.$emit('showmsg', { info: '支付成功（演示）', colorType: 1 })
+          this.$emit('showmsg', { info: '支付成功，卖家已备好商品', colorType: 1 })
           this.load()
         })
         .catch(() => this.$emit('showmsg', { info: '支付失败', colorType: 3 }))
@@ -259,7 +268,7 @@ export default {
     deliver() {
       this.$http({ method: 'get', url: '/shop/confirmDeliverGood', params: { orderId: this.order.id } })
         .then(() => {
-          this.$emit('showmsg', { info: '已标记发货', colorType: 1 })
+          this.$emit('showmsg', { info: '已标记交接', colorType: 1 })
           this.load()
         })
         .catch(() => this.$emit('showmsg', { info: '发货失败', colorType: 3 }))

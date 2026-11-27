@@ -59,7 +59,7 @@
               </div>
               <p class="heat-foot">
                 <img :src="ico.trending" alt="" />
-                热度最高：教材书籍 · 计算机学院 2,480 件在售
+                逛一逛：教材书籍 · 发现同校闲置好物
               </p>
             </div>
           </aside>
@@ -72,7 +72,7 @@
           <div class="section-head">
             <div class="section-head-text">
               <h2 class="section-title">按类目逛一逛</h2>
-              <p class="section-sub">24 个校内常用类目，覆盖从开学到毕业的全周期需求</p>
+              <p class="section-sub">{{ categoryIntro }}</p>
             </div>
             <a class="section-more" @click="go('/shop')">
               查看全部类目
@@ -92,7 +92,7 @@
                 <img :src="cat.ico" alt="" />
               </span>
               <span class="cat-name">{{ cat.name }}</span>
-              <span class="cat-count">{{ cat.count }}</span>
+              <span class="cat-count">{{ categoryCountLabel(cat) }}</span>
             </button>
           </div>
         </div>
@@ -348,17 +348,57 @@ const heat = [
 
 /* ---------------- 分类（cat 对应后端真实类目） ---------------- */
 const catQuery = (cat) => ({ path: '/shop', query: { category: cat } })
+const categoryTotal = ref(null)
+const categoryCounts = ref({})
+const categoryIntro = computed(() =>
+  categoryTotal.value == null
+    ? '浏览校内常用类目，发现身边闲置'
+    : `${categoryTotal.value} 个校内常用类目，覆盖从开学到毕业的全周期需求`,
+)
 
 const cats = [
-  { name: '教材书籍', count: '2,480 件', ico: ico.book, to: catQuery('学习用品') },
-  { name: '数码电子', count: '1,236 件', ico: ico.laptop, to: catQuery('电子产品') },
-  { name: '代步工具', count: '864 件', ico: ico.bike, to: catQuery('运动户外') },
-  { name: '服饰鞋包', count: '1,905 件', ico: ico.shirt, to: catQuery('服饰鞋包') },
-  { name: '运动健身', count: '612 件', ico: ico.dumbbell, to: catQuery('运动户外') },
-  { name: '乐器音响', count: '348 件', ico: ico.music, to: catQuery('乐器') },
-  { name: '宿舍电器', count: '1,072 件', ico: ico.home, to: catQuery('生活用品') },
-  { name: '全部类目', count: '共 24 类', ico: ico.grid, to: { path: '/shop' }, all: true },
+  { name: '教材书籍', category: '学习用品', ico: ico.book, to: catQuery('学习用品') },
+  { name: '数码电子', category: '电子产品', ico: ico.laptop, to: catQuery('电子产品') },
+  { name: '代步工具', category: '运动户外', ico: ico.bike, to: catQuery('运动户外') },
+  { name: '服饰鞋包', category: '服饰鞋包', ico: ico.shirt, to: catQuery('服饰鞋包') },
+  { name: '运动健身', category: '运动户外', ico: ico.dumbbell, to: catQuery('运动户外') },
+  { name: '乐器音响', category: '乐器', ico: ico.music, to: catQuery('乐器') },
+  { name: '宿舍电器', category: '生活用品', ico: ico.home, to: catQuery('生活用品') },
+  { name: '全部类目', ico: ico.grid, to: { path: '/shop' }, all: true },
 ]
+
+function categoryCountLabel(cat) {
+  if (cat.all) return categoryTotal.value == null ? '浏览全部' : `共 ${categoryTotal.value} 类`
+  const count = categoryCounts.value[cat.category]
+  return count == null ? '查看商品' : `${count.toLocaleString('zh-CN')} 件在售`
+}
+
+async function loadCategoryStats() {
+  const categories = [...new Set(cats.filter(cat => cat.category).map(cat => cat.category))]
+  const results = await Promise.allSettled([
+    http({ method: 'get', url: '/category/getAllCategories' }),
+    ...categories.map(category =>
+      http({
+        method: 'get',
+        url: '/commodity/getCommodity',
+        params: { currentPage: 1, pageSize: 1, timeFlag: 0, status: '', category },
+      }),
+    ),
+  ])
+
+  const categoryResult = results[0]
+  if (categoryResult.status === 'fulfilled' && Array.isArray(categoryResult.value.data)) {
+    categoryTotal.value = categoryResult.value.data.length
+  }
+
+  categoryCounts.value = Object.fromEntries(
+    categories.flatMap((category, index) => {
+      const result = results[index + 1]
+      if (result.status !== 'fulfilled' || result.value.data?.total == null) return []
+      return [[category, Number(result.value.data.total) || 0]]
+    }),
+  )
+}
 
 /* ---------------- 商品 ---------------- */
 // 离线兜底数据：仅当 Mock / 后端都不可用且接口报错时展示
@@ -540,7 +580,7 @@ const guarantees = [
 /* ---------------- 团队 ---------------- */
 const teamCards = [
   { front: '团队介绍', back: '该网站由「绝不秃头」团队开发完成。', ico: ico.users },
-  { front: '成员介绍', back: '章恒彬 · 叶信强 · 王宇 · 凌陪钦', ico: ico.cap },
+  { front: '成员介绍', back: '章恒彬 · 王宇 · 凌培钦 · 叶信强', ico: ico.cap },
 ]
 
 /* ---------------- 入场动画 ---------------- */
@@ -583,6 +623,7 @@ function observeReveal() {
 onMounted(() => {
   // 首屏商品走接口：Mock 模式下由 /api 中间件返回，真实后端同理
   loadGoods()
+  loadCategoryStats()
 
   observeReveal()
 
@@ -1190,15 +1231,19 @@ onBeforeUnmount(() => {
   transform: translateY(-6px);
 }
 
+/* 首页商品瀑布流：CSS 多列布局，卡片按自身高度自然错落 */
 .goods-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  column-count: 4;
+  column-gap: 16px;
 }
 
 .goods-card {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  margin: 0 0 16px;
+  break-inside: avoid;
+  -webkit-column-break-inside: avoid;
   overflow: hidden;
   border: 1px solid var(--cl-line);
   border-radius: var(--cl-radius-l);
@@ -1215,9 +1260,18 @@ onBeforeUnmount(() => {
 
 .goods-cover {
   position: relative;
-  height: 176px;
+  aspect-ratio: 4 / 3;
   overflow: hidden;
   background: var(--cl-surface);
+}
+
+/* 三种封面比例交错，形成瀑布流高低错落的节奏 */
+.goods-card:nth-child(3n + 2) .goods-cover {
+  aspect-ratio: 1 / 1;
+}
+
+.goods-card:nth-child(3n) .goods-cover {
+  aspect-ratio: 5 / 4;
 }
 
 .goods-flag {
@@ -1675,7 +1729,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 1000px) {
   .goods-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-count: 3;
   }
   .hero-title {
     font-size: 40px;
@@ -1687,7 +1741,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 820px) {
   .goods-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-count: 2;
   }
   .hero-side {
     flex-direction: column;
@@ -1725,10 +1779,7 @@ onBeforeUnmount(() => {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .goods-grid {
-    grid-template-columns: 1fr;
-  }
-  .goods-cover {
-    height: 200px;
+    column-count: 1;
   }
   .hero-badge {
     font-size: 10px;
